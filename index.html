@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Otomasyon</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+:root { --bg:#020408; --green:#00FF88; --mono:'Share Tech Mono',monospace; }
+body { background:var(--bg); color:rgba(0,255,136,0.8); font-family:var(--mono); min-height:100vh; padding:20px; }
+.hdr { padding:40px 0 20px; text-align:center; }
+.brand { font-size:24px; letter-spacing:6px; color:var(--green); text-shadow:0 0 16px var(--green); }
+.sub { font-size:10px; letter-spacing:3px; color:rgba(0,255,136,0.3); margin-top:4px; }
+.box { border:1px solid rgba(0,255,136,0.15); border-radius:12px; padding:16px; margin-bottom:12px; background:rgba(0,255,136,0.02); }
+.box-label { font-size:8px; letter-spacing:2px; color:rgba(0,255,136,0.35); margin-bottom:8px; }
+textarea {
+  width:100%; background:rgba(0,255,136,0.04); border:1px solid rgba(0,255,136,0.15);
+  border-radius:8px; color:var(--green); font-family:var(--mono); font-size:12px;
+  padding:12px; resize:vertical; outline:none; min-height:100px;
+}
+input {
+  width:100%; background:rgba(0,255,136,0.04); border:1px solid rgba(0,255,136,0.15);
+  border-radius:8px; color:var(--green); font-family:var(--mono); font-size:12px;
+  padding:12px; outline:none; margin-bottom:8px;
+}
+.btn {
+  width:100%; padding:14px; border:1px solid rgba(0,255,136,0.4); border-radius:10px;
+  background:rgba(0,255,136,0.06); color:var(--green); font-family:var(--mono);
+  font-size:12px; letter-spacing:3px; cursor:pointer; text-shadow:0 0 8px var(--green);
+  transition:all 0.2s; margin-bottom:8px;
+}
+.btn:active { background:rgba(0,255,136,0.12); }
+.btn.red { border-color:rgba(255,34,68,0.4); color:#FF2244; text-shadow:0 0 8px #FF2244; background:rgba(255,34,68,0.05); }
+.output {
+  background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,136,0.1);
+  border-radius:8px; padding:12px; font-size:11px; line-height:1.7;
+  min-height:120px; white-space:pre-wrap; word-break:break-all;
+  max-height:300px; overflow-y:auto;
+}
+.status { font-size:9px; letter-spacing:2px; color:rgba(0,255,136,0.4); text-align:center; margin:8px 0; }
+.status.active { color:var(--green); animation:blink 0.8s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.log-line { margin-bottom:4px; }
+.log-line.ok { color:var(--green); }
+.log-line.err { color:#FF2244; }
+.log-line.info { color:rgba(0,212,255,0.8); }
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="brand">OTOMASYON</div>
+  <div class="sub">KOD YAZ · PUSH ET · DEPLOY ET</div>
+</div>
+
+<div class="box">
+  <div class="box-label">GROQ API KEY</div>
+  <input type="password" id="groqKey" placeholder="gsk_..." />
+  <div class="box-label">GITHUB TOKEN</div>
+  <input type="password" id="ghToken" placeholder="ghp_..." />
+  <div class="box-label">HEDEF REPO (kullanici/repo)</div>
+  <input type="text" id="ghRepo" placeholder="bcca4706-hash/Stack-tower" />
+  <div class="box-label">HEDEF DOSYA</div>
+  <input type="text" id="ghFile" placeholder="index.html" />
+</div>
+
+<div class="box">
+  <div class="box-label">NE YAPMAK İSTİYORSUN?</div>
+  <textarea id="prompt" placeholder="Örnek: Stack Tower oyununa gece modu ekle, arka plan siyah olsun ve ay ikonu çıksın..."></textarea>
+</div>
+
+<button class="btn" onclick="run()">[ KODU YAZ VE DEPLOY ET ]</button>
+<button class="btn red" onclick="clearAll()">[ TEMİZLE ]</button>
+
+<div class="status" id="status">HAZIR</div>
+
+<div class="box">
+  <div class="box-label">ÇIKTI</div>
+  <div class="output" id="output">Çıktı burada görünecek...</div>
+</div>
+
+<script>
+function log(msg, type='info') {
+  const el = document.getElementById('output');
+  const line = document.createElement('div');
+  line.className = 'log-line ' + type;
+  line.textContent = '[' + new Date().toLocaleTimeString('tr') + '] ' + msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setStatus(msg, active=false) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status' + (active ? ' active' : '');
+}
+
+function clearAll() {
+  document.getElementById('output').innerHTML = 'Çıktı burada görünecek...';
+  setStatus('HAZIR');
+}
+
+async function getFileContent(token, repo, file) {
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents/${file}`, {
+    headers: { 'Authorization': 'token ' + token, 'Accept': 'application/vnd.github.v3+json' }
+  });
+  if (!res.ok) return { content: '', sha: null };
+  const data = await res.json();
+  return {
+    content: atob(data.content.replace(/\n/g,'')),
+    sha: data.sha
+  };
+}
+
+async function pushFile(token, repo, file, content, sha, message) {
+  const body = {
+    message,
+    content: btoa(unescape(encodeURIComponent(content))),
+  };
+  if (sha) body.sha = sha;
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents/${file}`, {
+    method: 'PUT',
+    headers: {
+      'Authorization': 'token ' + token,
+      'Accept': 'application/vnd.github.v3+json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  });
+  return res.ok;
+}
+
+async function run() {
+  const groqKey = document.getElementById('groqKey').value.trim();
+  const ghToken = document.getElementById('ghToken').value.trim();
+  const repo = document.getElementById('ghRepo').value.trim();
+  const file = document.getElementById('ghFile').value.trim();
+  const prompt = document.getElementById('prompt').value.trim();
+
+  if (!groqKey || !ghToken || !repo || !file || !prompt) {
+    log('Tüm alanları doldur!', 'err'); return;
+  }
+
+  clearAll();
+  setStatus('ÇALIŞIYOR...', true);
+
+  try {
+    // 1. Mevcut dosyayı al
+    log('Mevcut dosya okunuyor...', 'info');
+    const { content: currentCode, sha } = await getFileContent(ghToken, repo, file);
+    log(currentCode ? `Dosya alındı (${currentCode.length} karakter)` : 'Dosya yok, yeni oluşturulacak', 'ok');
+
+    // 2. Groq'a gönder
+    log('Groq AI kodu yazıyor...', 'info');
+    const systemPrompt = `Sen bir web geliştirici asistanısın. Kullanıcının isteğine göre HTML/CSS/JS kodu yaz veya düzenle. 
+SADECE tam ve çalışan HTML kodu döndür. Açıklama yazma, markdown kullanma, sadece saf HTML kodu.
+Mevcut kod varsa onu düzenle, yoksa sıfırdan yaz.`;
+
+    const userPrompt = currentCode
+      ? `Mevcut kod:\n\`\`\`html\n${currentCode.substring(0, 8000)}\n\`\`\`\n\nİstek: ${prompt}\n\nTam güncellenmiş HTML kodunu döndür:`
+      : `İstek: ${prompt}\n\nTam HTML kodunu döndür:`;
+
+    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + groqKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        max_tokens: 8000,
+        temperature: 0.3
+      })
+    });
+
+    if (!groqRes.ok) {
+      const err = await groqRes.text();
+      log('Groq hatası: ' + err, 'err');
+      setStatus('HATA'); return;
+    }
+
+    const groqData = await groqRes.json();
+    let newCode = groqData.choices[0].message.content;
+
+    // HTML temizle
+    newCode = newCode.replace(/```html\n?/g, '').replace(/```\n?/g, '').trim();
+    log('Kod yazıldı (' + newCode.length + ' karakter)', 'ok');
+
+    // 3. GitHub'a push et
+    log('GitHub\'a push ediliyor...', 'info');
+    const pushed = await pushFile(ghToken, repo, file, newCode, sha, 'Otomasyon: ' + prompt.substring(0, 50));
+
+    if (pushed) {
+      log('✅ Push başarılı!', 'ok');
+      log('GitHub Pages güncelleniyor (1-2 dakika)...', 'info');
+      log('🔗 https://' + repo.split('/')[0] + '.github.io/' + repo.split('/')[1] + '/', 'ok');
+      setStatus('TAMAMLANDI ✅');
+    } else {
+      log('Push başarısız — GitHub token yetkisini kontrol et', 'err');
+      setStatus('HATA');
+    }
+
+  } catch(e) {
+    log('Hata: ' + e.message, 'err');
+    setStatus('HATA');
+  }
+}
+</script>
+</body>
+</html>
